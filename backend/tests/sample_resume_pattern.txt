@@ -1,0 +1,27 @@
+JANE DOE
+AI Engineer | Python & LLM Application Developer
++91 90000 00000 | jane.doe@example.com | Chennai | linkedin.com/in/jane-doe
+Summary
+AI Engineer and B.Sc. Computer Science graduate, building end-to-end LLM
+applications with Python and FastAPI. Experienced in RAG pipelines and
+full-stack applications delivered through projects.
+Skills
+Technical Skills
+Python | SQL | JavaScript | RAG | LangChain | Prompt Engineering |
+FastAPI | PostgreSQL | React
+Tools & Technologies
+Git | GitHub | pytest | Docker
+Project Experience
+DocuChat – Document Q&A Assistant
+Tech: FastAPI, LangChain, ChromaDB, React
+• Addressed slow manual document search by answering questions over uploaded PDFs.
+• Built a RAG pipeline with source citations and JWT tenant isolation; tested with pytest
+and Playwright.
+Shop Front – E-Commerce Platform
+Tech: React, Vite, FastAPI, PostgreSQL
+• Brought a local retailer's catalog online through a storefront and admin dashboard.
+Education
+B.Sc. Computer Science with Data Analytics 2023 – 2026
+Example College of Arts & Science, Chennai | CGPA: 75%
+Certification
+Python for Data Analysis – Udemy (2024) | Power BI Basics – Example Academy (2025)

@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillMatch AI</title>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#121a2e; --panel2:#18223a; --line:#26324f; --text:#e8edf7; --muted:#93a0bd;
+    --accent:#4f8cff; --accent2:#7aa7ff; --high:#ff6b6b; --med:#ffb454; --low:#6aa8ff; --ok:#3ddc97;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1100px;margin:0 auto;padding:28px 20px 80px}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+  .logo{font-weight:700;font-size:20px;letter-spacing:.2px}
+  .logo span{color:var(--accent2)}
+  .badge{font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+  .badge.demo{color:var(--med);border-color:#5b4620}
+  h1{font-size:28px;margin:0 0 4px} .sub{color:var(--muted);margin:0 0 22px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:800px){.grid,.cols{grid-template-columns:1fr!important}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .card h2{font-size:15px;margin:0 0 10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  textarea{width:100%;height:280px;resize:vertical;background:var(--panel2);color:var(--text);border:1px solid var(--line);
+    border-radius:10px;padding:12px;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace}
+  textarea:focus{outline:2px solid var(--accent);border-color:transparent}
+  button,.btn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:600;font-size:15px;cursor:pointer}
+  button:hover{background:#6a9dff} button:disabled{opacity:.5;cursor:wait}
+  button.ghost,.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text);font-size:13px;padding:6px 12px;font-weight:500}
+  button.ghost:hover{border-color:var(--accent)}
+  .bar{display:flex;gap:12px;align-items:center;margin:16px 0}
+  .err{color:var(--high);margin:10px 0;white-space:pre-wrap}
+  .muted{color:var(--muted)} .small{font-size:12.5px}
+  #results,#resumeBox{margin-top:26px}
+  .score{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+  .ring{--p:0;width:110px;height:110px;border-radius:50%;display:grid;place-items:center;
+    background:conic-gradient(var(--c,var(--accent)) calc(var(--p)*1%),var(--panel2) 0)}
+  .ring div{width:84px;height:84px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-size:26px;font-weight:700}
+  .stats{display:flex;gap:10px;flex-wrap:wrap}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 14px;min-width:84px}
+  .stat b{display:block;font-size:20px}
+  .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}
+  .col h3{margin:0 0 8px;font-size:14px;display:flex;align-items:center;gap:8px}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .skill{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--c);border-radius:8px;padding:8px 10px;margin-bottom:8px}
+  .skill .n{font-weight:600} .skill .m{font-size:12px;color:var(--muted)}
+  .tag{font-size:11px;padding:1px 7px;border-radius:99px;border:1px solid var(--line);color:var(--muted);margin-left:6px;vertical-align:1px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{background:rgba(61,220,151,.10);border:1px solid rgba(61,220,151,.35);color:#9af0c8;border-radius:99px;padding:3px 11px;font-size:13px}
+  .plan{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-top:10px}
+  @media(max-width:800px){.plan{grid-template-columns:1fr}}
+  .plan .it{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+  .plan h4{margin:0 0 4px;font-size:15px} .plan ul{margin:6px 0 6px 18px;padding:0}
+  .resume{background:#fff;color:#111;border-radius:10px;padding:28px 32px;font:14px/1.5 Calibri,Arial,sans-serif}
+  .resume h1{font-size:24px;margin:0;color:#111} .resume .contact{color:#444;margin-bottom:6px}
+  .resume h5{margin:14px 0 4px;font-size:13px;letter-spacing:.8px;text-transform:uppercase;border-bottom:1px solid #bbb;color:#111}
+  .resume ul{margin:2px 0 6px 20px;padding:0} .resume .row{font-weight:700;margin-top:6px}
+  .notes{margin-top:12px;font-size:13.5px}
+  .notes li{margin:2px 0} .warn{color:var(--med)}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid #fff6;border-top-color:#fff;border-radius:50%;animation:s .7s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes s{to{transform:rotate(360deg)}}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">Skill<span>Match</span> AI</div>
+    <span id="mode" class="badge">…</span>
+  </header>
+
+  <h1>Match your resume to any job</h1>
+  <p class="sub">Paste a job description and your resume. Get the skill gaps ranked High / Medium / Low, a learning plan, and a tailored resume.</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Job description <button class="ghost" id="clearJd">Clear</button></h2>
+      <textarea id="jd" placeholder="Paste the full job description here…"></textarea>
+    </div>
+    <div class="card">
+      <h2>Your resume
+        <span>
+          <label class="btn ghost" for="file" style="cursor:pointer">Upload PDF / DOCX</label>
+          <input id="file" type="file" accept=".pdf,.docx,.txt,.md" class="hide">
+        </span>
+      </h2>
+      <textarea id="resume" placeholder="Paste your resume text, or upload a file…"></textarea>
+      <div class="small muted" style="margin-top:6px">Saved in this browser only, so you don't have to paste it again.</div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <button id="go">Analyze match</button>
+    <span id="status" class="muted"></span>
+  </div>
+  <div id="err" class="err"></div>
+
+  <section id="results" class="hide"></section>
+  <section id="resumeBox" class="hide"></section>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let analysis = null, tailored = null;
+
+// ---- restore / prefill ----
+$('#resume').value = localStorage.getItem('sm_resume') || '';
+$('#resume').addEventListener('input', e => localStorage.setItem('sm_resume', e.target.value));
+const hm = location.hash.match(/^#jd=(.*)$/s);           // lets a browser extension / bookmarklet prefill: /#jd=<encoded text>
+if (hm) { try { $('#jd').value = decodeURIComponent(hm[1]); } catch (e) {} history.replaceState(null, '', location.pathname); }
+$('#clearJd').onclick = () => { $('#jd').value = ''; };
+fetch('/api/health').then(r => r.json()).then(h => {
+  const b = $('#mode');
+  b.textContent = h.mode === 'demo' ? 'Demo mode (no API key)' : 'AI: ' + h.models.smart;
+  if (h.mode === 'demo') b.classList.add('demo');
+}).catch(() => {});
+
+async function api(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Request failed (' + r.status + ')');
+  return j;
+}
+function busy(btn, on, label, text) {
+  btn.disabled = on;
+  btn.innerHTML = on ? '<span class="spin"></span>' + label : text;
+}
+
+// ---- upload resume ----
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  $('#err').textContent = '';
+  try {
+    const r = await fetch('/api/upload', {method: 'POST', body: fd});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || 'Upload failed');
+    $('#resume').value = j.text; localStorage.setItem('sm_resume', j.text);
+  } catch (err) { $('#err').textContent = err.message; }
+  e.target.value = '';
+};
+
+// ---- analyze ----
+$('#go').onclick = async () => {
+  $('#err').textContent = ''; $('#resumeBox').classList.add('hide'); tailored = null;
+  busy($('#go'), true, 'Analyzing…', 'Analyze match');
+  $('#status').textContent = 'Reading the job and your resume (about 10–20 seconds)…';
+  try {
+    analysis = await api('/api/analyze', {job_description: $('#jd').value, resume_text: $('#resume').value});
+    renderResults();
+  } catch (err) { $('#err').textContent = err.message; }
+  busy($('#go'), false, '', 'Analyze match'); $('#status').textContent = '';
+};
+
+function skillCard(s, color) {
+  const tag = s.status === 'partial' ? '<span class="tag">partial</span>' : '';
+  const req = '<span class="tag">' + esc(s.requirement) + '</span>';
+  return `<div class="skill" style="--c:${color}"><div class="n">${esc(s.name)}${req}${tag}</div>
+    <div class="m">${esc(s.category.replace('_',' '))} · mentioned ${s.mentions}×${s.evidence ? ' · “' + esc(s.evidence) + '”' : ''}</div></div>`;
+}
+
+function renderResults() {
+  const a = analysis, sm = a.summary;
+  const color = a.score >= 70 ? 'var(--ok)' : a.score >= 45 ? 'var(--med)' : 'var(--high)';
+  const col = (p, label, c) => {
+    const items = a.skills.filter(s => s.priority === p);
+    return `<div class="col"><h3><span class="dot" style="background:${c}"></span>${label} <span class="muted">(${items.length})</span></h3>` +
+      (items.map(s => skillCard(s, c)).join('') || '<div class="muted small">Nothing here 🎉</div>') + '</div>';
+  };
+  const matched = a.skills.filter(s => s.status === 'matched');
+  const plan = a.learning_plan;
+  const u = a.usage;
+  $('#results').innerHTML = `
+    <div class="card">
+      <div class="score">
+        <div class="ring" style="--p:${a.score};--c:${color}"><div>${a.score}%</div></div>
+        <div>
+          <div style="font-size:18px;font-weight:700">${esc(a.job.title || 'Job')}${a.job.company ? ' · ' + esc(a.job.company) : ''}</div>
+          <div class="muted">${sm.matched} of ${sm.total} skills matched · ${sm.partial} partial · ${sm.missing} missing</div>
+          <div class="stats" style="margin-top:10px">
+            <div class="stat"><b style="color:var(--high)">${sm.high}</b>High</div>
+            <div class="stat"><b style="color:var(--med)">${sm.medium}</b>Medium</div>
+            <div class="stat"><b style="color:var(--low)">${sm.low}</b>Low</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Skills to learn, by priority</h2>
+      <div class="cols">${col('high','High priority','var(--high)')}${col('medium','Medium priority','var(--med)')}${col('low','Low priority','var(--low)')}</div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Skills you already have (${matched.length})</h2>
+      <div class="chips">${matched.map(s => `<span class="chip" title="${esc(s.matched_with)}">${esc(s.name)}</span>`).join('') || '<span class="muted">None matched yet.</span>'}</div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>Learning plan</h2>
+      <div class="muted">${esc(plan.summary)}</div>
+      <div class="plan">${plan.items.map(i => `<div class="it"><h4>${esc(i.skill)}</h4>
+        <div class="small muted">${esc(i.why_it_matters)}</div>
+        <ul>${i.what_to_learn.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>
+        <div class="small"><b>Time:</b> ${esc(i.time_estimate)}</div>
+        <div class="small"><b>Project:</b> ${esc(i.practice_project)}</div></div>`).join('')}</div>
+    </div>
+    <div class="bar"><button id="tailor">Generate tailored resume</button>
+      <span class="small muted">${a.mode === 'demo' ? 'Demo mode · ' : ''}${u.cost_usd ? 'Analysis cost ≈ $' + u.cost_usd.toFixed(4) + ' (' + (u.input_tokens + u.output_tokens) + ' tokens)' : ''}</span></div>`;
+  $('#results').classList.remove('hide');
+  $('#tailor').onclick = tailorResume;
+  $('#results').scrollIntoView({behavior: 'smooth'});
+}
+
+// ---- tailored resume ----
+async function tailorResume() {
+  const btn = $('#tailor'); $('#err').textContent = '';
+  busy(btn, true, 'Writing resume…', 'Generate tailored resume');
+  try {
+    tailored = await api('/api/resume', {job_description: $('#jd').value, job_title: analysis.job.title,
+                                        skills: analysis.skills, profile: analysis.profile});
+    renderResume();
+  } catch (err) { $('#err').textContent = err.message; }
+  busy(btn, false, '', 'Generate tailored resume');
+}
+
+function resumeText(p) {
+  const L = [p.name, [p.email, p.phone, p.location, ...p.links].filter(Boolean).join(' | '), ''];
+  if (p.summary) L.push('SUMMARY', p.summary, '');
+  if (p.skills.length) L.push('SKILLS', p.skills.join(', '), '');
+  if (p.experience.length) { L.push('EXPERIENCE'); p.experience.forEach(e => { L.push(`${e.title} — ${e.company} (${e.dates})`); e.bullets.forEach(b => L.push('• ' + b)); L.push(''); }); }
+  if (p.projects.length) { L.push('PROJECTS'); p.projects.forEach(e => { L.push(e.name); e.bullets.forEach(b => L.push('• ' + b)); L.push(''); }); }
+  if (p.education.length) { L.push('EDUCATION'); p.education.forEach(e => L.push(`${e.degree}, ${e.school} (${e.dates})`)); L.push(''); }
+  if (p.certifications.length) L.push('CERTIFICATIONS', ...p.certifications.map(c => '• ' + c));
+  return L.join('\n');
+}
+
+function renderResume() {
+  const t = tailored, p = t.resume;
+  const ul = a => a.length ? '<ul>' + a.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>' : '';
+  const list = (title, arr) => arr.length ? `<div class="notes"><b>${title}</b><ul>${arr.map(x => '<li>' + esc(x) + '</li>').join('')}</ul></div>` : '';
+  $('#resumeBox').innerHTML = `
+    <div class="card">
+      <h2>Tailored resume
+        <span><button class="ghost" id="copy">Copy text</button> <button id="dl" style="padding:6px 14px;font-size:13px">Download DOCX</button></span></h2>
+      <div class="resume">
+        <h1>${esc(p.name)}</h1>
+        <div class="contact">${[p.email, p.phone, p.location, ...p.links].filter(Boolean).map(esc).join(' &nbsp;|&nbsp; ')}</div>
+        ${p.summary ? '<h5>Summary</h5><div>' + esc(p.summary) + '</div>' : ''}
+        ${p.skills.length ? '<h5>Skills</h5><div>' + p.skills.map(esc).join(', ') + '</div>' : ''}
+        ${p.experience.length ? '<h5>Experience</h5>' + p.experience.map(e => `<div class="row">${esc(e.title)}${e.company ? ' — ' + esc(e.company) : ''}${e.dates ? ' <span style="font-weight:400">(' + esc(e.dates) + ')</span>' : ''}</div>${ul(e.bullets)}`).join('') : ''}
+        ${p.projects.length ? '<h5>Projects</h5>' + p.projects.map(e => `<div class="row">${esc(e.name)}</div>${ul(e.bullets)}`).join('') : ''}
+        ${p.education.length ? '<h5>Education</h5>' + p.education.map(e => `<div>${esc(e.degree)}, ${esc(e.school)}${e.dates ? ' (' + esc(e.dates) + ')' : ''}</div>`).join('') : ''}
+        ${p.certifications.length ? '<h5>Certifications</h5>' + ul(p.certifications) : ''}
+      </div>
+      ${list('What changed', t.changes)}${list('Keywords worked in', t.keywords_added)}
+      ${t.warnings.length ? `<div class="notes warn"><b>Not claimed (not in your resume):</b><ul>${t.warnings.map(x => '<li>' + esc(x) + '</li>').join('')}</ul></div>` : ''}
+      <div class="small muted" style="margin-top:10px">Review everything before sending. The AI is told never to invent experience, but you are responsible for what you submit.</div>
+    </div>`;
+  $('#resumeBox').classList.remove('hide');
+  $('#copy').onclick = async e => { await navigator.clipboard.writeText(resumeText(p)); e.target.textContent = 'Copied ✓'; setTimeout(() => e.target.textContent = 'Copy text', 1500); };
+  $('#dl').onclick = async () => {
+    const r = await fetch('/api/resume/docx', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(p)});
+    if (!r.ok) { $('#err').textContent = 'Could not build the DOCX file.'; return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = 'tailored-resume.docx'; a.click();
+  };
+  $('#resumeBox').scrollIntoView({behavior: 'smooth'});
+}
+</script>
+</body>
+</html>

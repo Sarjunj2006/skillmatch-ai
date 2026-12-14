@@ -1,0 +1,32 @@
+# Render Blueprint: creates the web service (from the Dockerfile) and a Postgres database, and wires them together.
+# Dashboard -> New -> Blueprint -> pick your GitHub repo.
+databases:
+  - name: skillmatch-db
+    plan: free            # FREE DATABASES EXPIRE 30 DAYS AFTER CREATION. Upgrade the plan in the dashboard before then.
+    databaseName: skillmatch
+    user: skillmatch
+
+services:
+  - type: web
+    name: skillmatch
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free            # free web services sleep after 15 min without traffic; change to a paid plan for clients
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: skillmatch-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true     # read it later in Render -> Environment; used for /api/admin/* only
+      - key: OPENAI_API_KEY
+        sync: false             # Render asks you for this value when you create the Blueprint
+      - key: MODEL_FAST
+        value: gpt-6-luna
+      - key: MODEL_SMART
+        value: gpt-6.1-terra
+      - key: DEMO_MODE
+        value: "0"

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "SkillMatch AI",
+  "version": "1.0.0",
+  "description": "Select a job description on any page, right-click, and analyze it with SkillMatch AI.",
+  "permissions": ["contextMenus", "storage"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Open SkillMatch AI" },
+  "options_page": "options.html"
+}

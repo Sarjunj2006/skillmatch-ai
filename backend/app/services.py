@@ -78,8 +78,9 @@ def me_payload(db: Session, user: User) -> dict:
 
 
 # ---------- analysis pipeline ----------
-def run_analysis(jd_text: str, resume_text: str) -> tuple[dict, Usage]:
-    llm, usage = get_llm(), Usage()
+def run_analysis(jd_text: str, resume_text: str, user: User | None = None) -> tuple[dict, Usage]:
+    llm = get_llm()
+    usage = Usage(tenant_id=user.tenant_id, user_id=user.id) if user else Usage()   # with a user, repeated inputs are answered from the cache
     try:
         with ThreadPoolExecutor(max_workers=2) as ex:           # both extractions run in parallel
             f_jd = ex.submit(llm.extract_jd, jd_text, usage)
@@ -108,5 +109,6 @@ def run_analysis(jd_text: str, resume_text: str) -> tuple[dict, Usage]:
                     "low": n(lambda r: r["priority"] == "low")},
         "learning_plan": plan.model_dump(),
         "profile": profile_d,
+        "cache_hits": usage.cache_hits,
     }
     return result, usage

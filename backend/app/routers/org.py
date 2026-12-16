@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import owner_only
-from ..models import Analysis, ResumeVersion, Tenant, UsageLog, User
+from ..models import AICache, Analysis, ResumeVersion, Tenant, UsageLog, User
 from ..security import hash_password
 from ..services import iso, month_start, plan_limit, runs_this_month
 from .auth import valid_password
@@ -53,5 +53,6 @@ def remove_member(member_id: int, owner: User = Depends(owner_only), db: Session
         raise HTTPException(404, "Member not found.")
     db.execute(delete(ResumeVersion).where(ResumeVersion.user_id == m.id))
     db.execute(delete(Analysis).where(Analysis.user_id == m.id))
+    db.execute(delete(AICache).where(AICache.user_id == m.id))
     db.delete(m)
     db.commit()

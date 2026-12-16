@@ -2,7 +2,7 @@
 and every query in the routers filters on it (plus user_id for personal data like resumes)."""
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -67,3 +67,15 @@ class UsageLog(Base):
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     mode: Mapped[str] = mapped_column(String(10), default="openai")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class AICache(Base):
+    """Saved AI answers, so the same input is never paid for twice. Scoped to one user (it can hold resume content)."""
+    __tablename__ = "ai_cache"
+    __table_args__ = (UniqueConstraint("user_id", "key", name="uq_ai_cache_user_key"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    key: Mapped[str] = mapped_column(String(64))       # sha256 of model + prompt + input
+    payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

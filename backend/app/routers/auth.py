@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import current_user
-from ..models import Analysis, ResumeVersion, Tenant, UsageLog, User
+from ..models import AICache, Analysis, ResumeVersion, Tenant, UsageLog, User
 from ..security import DUMMY_HASH, hash_password, make_token, throttle, verify_password
 from ..services import check_text, me_payload
 
@@ -89,6 +89,7 @@ def delete_account(user: User = Depends(current_user), db: Session = Depends(get
         raise HTTPException(400, "Remove the other members of your organisation before deleting the owner account.")
     db.execute(delete(ResumeVersion).where(ResumeVersion.user_id == user.id))
     db.execute(delete(Analysis).where(Analysis.user_id == user.id))
+    db.execute(delete(AICache).where(AICache.user_id == user.id))
     tenant_id = user.tenant_id
     db.delete(user)
     if not others:   # last user: remove the organisation and its usage records too

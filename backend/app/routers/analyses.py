@@ -65,7 +65,7 @@ def create_analysis(body: AnalysisIn, user: User = Depends(current_user), db: Se
     ensure_quota(db, db.get(Tenant, user.tenant_id))
     jd = check_text(body.job_description, "Job description")
     resume = check_text((body.resume_text or "").strip() or user.resume_text, "Resume")
-    result, usage = run_analysis(jd, resume)
+    result, usage = run_analysis(jd, resume, user)
     a = Analysis(tenant_id=user.tenant_id, user_id=user.id, job_title=result["job"]["title"][:200],
                  company=result["job"]["company"][:200], score=result["score"], jd_text=jd, resume_text=resume, result=result)
     db.add(a)

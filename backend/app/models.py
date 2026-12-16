@@ -79,3 +79,10 @@ class AICache(Base):
     key: Mapped[str] = mapped_column(String(64))       # sha256 of model + prompt + input
     payload: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class UserSettings(Base):
+    """Per-user preferences. A new table (not new columns) so existing databases need no migration."""
+    __tablename__ = "user_settings"
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)

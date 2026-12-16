@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, download } from '../api'
+import { useAuth } from '../auth'
 
 const lines = (t) => t.split('\n').map((s) => s.trim()).filter(Boolean)
 const csv = (t) => [...new Set(t.split(/[,\n]/).map((s) => s.trim()).filter(Boolean))]
@@ -39,13 +40,19 @@ function Actions({ onSave, onCancel, saving }) {
   )
 }
 
-/** One resume section: heading + Edit button, swaps between read view and editor. Only one section is edited at a time. */
-function Sec({ name, title, editing, setEditing, view, editor, bare }) {
+/** One resume section: heading + Edit button (+ Rewrite with AI when allowed in Settings). Only one section is edited at a time. */
+function Sec({ name, title, editing, setEditing, view, editor, bare, ai, aiBusy, onAi }) {
   const isEdit = editing === name
-  const btn = !isEdit && <button className={'ghost tiny' + (bare ? ' float' : '')} disabled={!!editing} onClick={() => setEditing(name)}>Edit</button>
+  const working = aiBusy === name
+  const btn = !isEdit && (
+    <span className="sec-btns">
+      {ai && <button className="ghost tiny ai" disabled={!!editing || !!aiBusy} onClick={() => onAi(name)}>{working ? 'Rewriting…' : '✨ Rewrite with AI'}</button>}
+      <button className={'ghost tiny' + (bare ? ' float' : '')} disabled={!!editing || !!aiBusy} onClick={() => setEditing(name)}>Edit</button>
+    </span>
+  )
   if (bare) return <div className={'sec bare' + (isEdit ? ' editing' : '')}>{btn}{isEdit ? editor : view}</div>
   return (
-    <div className={'sec' + (isEdit ? ' editing' : '')}>
+    <div className={'sec' + (isEdit ? ' editing' : '') + (working ? ' working' : '')}>
       <div className="sec-h"><h5>{title}</h5>{btn}</div>
       {isEdit ? editor : view}
     </div>
@@ -154,6 +161,9 @@ function ItemsEditor({ items, fields, hasBullets, addLabel, blank, onSave, onCan
 /* ---------- main component ---------- */
 export default function ResumeView({ data, analysisId, onChange }) {
   const p = data.resume
+  const { user, refresh } = useAuth()
+  const allowed = user.rewrite_sections || []
+  const [aiBusy, setAiBusy] = useState(null)
   const [editing, setEditing] = useState(null)
   const [saving, setSaving] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -169,6 +179,19 @@ export default function ResumeView({ data, analysisId, onChange }) {
     } catch (e) { setErr(e.message) }
     setSaving(false)
   }
+  const rewrite = async (name) => {
+    setErr(''); setAiBusy(name)
+    try {
+      onChange(await api(`/analyses/${analysisId}/resume/rewrite`, { method: 'POST', body: { section: name } }))
+      refresh()
+    } catch (e) { setErr(e.message) }
+    setAiBusy(null)
+  }
+  const undo = async () => {
+    setErr('')
+    try { onChange(await api(`/analyses/${analysisId}/resume/undo`, { method: 'POST' })) } catch (e) { setErr(e.message) }
+  }
+  const ai = (name) => ({ ai: allowed.includes(name), aiBusy, onAi: rewrite })
   const common = { saving, onCancel: () => setEditing(null), onSave: save }
   const shell = { editing, setEditing }
 
@@ -182,7 +205,7 @@ export default function ResumeView({ data, analysisId, onChange }) {
   }
 
   const experience = (hasExp || editing === 'experience') ? (
-    <Sec name="experience" title="Experience" {...shell}
+    <Sec name="experience" title="Experience" {...shell} {...ai('experience')}
          view={p.experience.map((e, i) => (
            <div key={i}>
              <div className="row">{e.title}{e.company ? ` — ${e.company}` : ''}{e.dates && <span className="plain"> ({e.dates})</span>}</div>
@@ -198,7 +221,7 @@ export default function ResumeView({ data, analysisId, onChange }) {
   )
 
   const projects = (
-    <Sec name="projects" title={hasExp ? 'Projects' : 'Project Experience'} {...shell}
+    <Sec name="projects" title={hasExp ? 'Projects' : 'Project Experience'} {...shell} {...ai('projects')}
          view={p.projects.length ? p.projects.map((e, i) => (
            <div key={i}>
              <div className="row">{e.name}</div>
@@ -221,7 +244,17 @@ export default function ResumeView({ data, analysisId, onChange }) {
           <button className="small-btn" onClick={dl} disabled={!!editing}>Download DOCX</button>
         </span>
       </h2>
-      <div className="small muted">Click <b>Edit</b> on any section to change it. Edits are saved to your account and used in the DOCX download.</div>
+      <div className="small muted">
+        Click <b>Edit</b> to change a section yourself{allowed.length > 0 && <>, or <b>Rewrite with AI</b> to have the AI rewrite just that one section</>}.
+        Changes are saved to your account and used in the DOCX download.
+        {allowed.length > 0 ? ' 4 section rewrites count as 1 AI run.' : ' (AI section rewrite is turned off in Settings.)'}
+      </div>
+      {data.last_rewrite && !aiBusy && (
+        <div className="undo-bar">
+          <span>AI rewrote <b>{data.last_rewrite.section}</b>.</span>
+          <button className="ghost tiny" onClick={undo} disabled={!!editing}>Undo</button>
+        </div>
+      )}
       {err && <div className="err">{err}</div>}
 
       <div className="resume">
@@ -233,11 +266,11 @@ export default function ResumeView({ data, analysisId, onChange }) {
              </>}
              editor={<ContactEditor p={p} {...common} />} />
 
-        <Sec name="summary" title="Summary" {...shell}
+        <Sec name="summary" title="Summary" {...shell} {...ai('summary')}
              view={p.summary ? <div>{p.summary}</div> : <Empty>No summary yet.</Empty>}
              editor={<TextEditor value={p.summary} rows={5} parse={(t) => ({ summary: t.trim() })} {...common} />} />
 
-        <Sec name="skills" title="Skills" {...shell}
+        <Sec name="skills" title="Skills" {...shell} {...ai('skills')}
              view={p.skill_groups.length
                ? p.skill_groups.map((g, i) => <div key={i} className="skline"><b>{g.label}:</b> {g.items.join('  |  ')}</div>)
                : p.skills.length ? <div>{p.skills.join(', ')}</div> : <Empty>No skills yet.</Empty>}

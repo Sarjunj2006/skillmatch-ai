@@ -261,3 +261,19 @@ def tailor(profile: S.ResumeProfile, jd_skills: list[dict], job_title: str) -> S
         keywords_added=[],
         warnings=[f"Not claimed (not found in your resume): {', '.join(miss)}"] if miss else [],
     )
+
+
+def rewrite_section(section: str, profile: S.ResumeProfile, jd_skills: list[dict]):
+    """Demo mode: only skills can be reordered. Text sections come back unchanged (rewriting needs the AI)."""
+    note = ["Demo mode: connect an OpenAI key to rewrite this section. Your text was left unchanged."]
+    if section == "skills":
+        have = {x["name"].lower() for x in jd_skills if x["status"] == "matched"}
+        first = lambda items: sorted(items, key=lambda x: x.lower() not in have)  # noqa: E731
+        groups = profile.skill_groups or [S.SkillGroup(label="Skills", items=profile.skills)]
+        return S.SkillsRewrite(skill_groups=[S.SkillGroup(label=g.label, items=first(g.items)) for g in groups],
+                               changes=["Demo mode: skills the job asks for were moved to the front."], keywords_added=[])
+    if section == "summary":
+        return S.SummaryRewrite(summary=profile.summary, changes=note, keywords_added=[])
+    if section == "projects":
+        return S.ProjectsRewrite(projects=profile.projects, changes=note, keywords_added=[])
+    return S.ExperienceRewrite(experience=profile.experience, changes=note, keywords_added=[])

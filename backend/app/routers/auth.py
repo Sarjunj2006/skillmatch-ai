@@ -3,11 +3,12 @@ from pydantic import BaseModel, EmailStr, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..db import get_db
 from ..deps import current_user
-from ..models import AICache, Analysis, ResumeVersion, Tenant, UsageLog, User
+from ..models import AICache, Analysis, ResumeVersion, Tenant, UsageLog, User, UserSettings
 from ..security import DUMMY_HASH, hash_password, make_token, throttle, verify_password
-from ..services import check_text, me_payload
+from ..services import check_text, me_payload, set_rewrite_sections
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -81,6 +82,17 @@ def save_resume(body: ResumeIn, user: User = Depends(current_user), db: Session 
     return {"ok": True}
 
 
+class SettingsIn(BaseModel):
+    rewrite_sections: list[str]
+
+
+@router.put("/me/settings")
+def save_settings(body: SettingsIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if any(x not in config.REWRITE_SECTIONS for x in body.rewrite_sections):
+        raise HTTPException(400, "Unknown section.")
+    return {"rewrite_sections": set_rewrite_sections(db, user, body.rewrite_sections)}
+
+
 @router.delete("/me", status_code=204)
 def delete_account(user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Delete the account and everything the user stored (resumes and analyses are personal data)."""
@@ -90,6 +102,7 @@ def delete_account(user: User = Depends(current_user), db: Session = Depends(get
     db.execute(delete(ResumeVersion).where(ResumeVersion.user_id == user.id))
     db.execute(delete(Analysis).where(Analysis.user_id == user.id))
     db.execute(delete(AICache).where(AICache.user_id == user.id))
+    db.execute(delete(UserSettings).where(UserSettings.user_id == user.id))
     tenant_id = user.tenant_id
     db.delete(user)
     if not others:   # last user: remove the organisation and its usage records too

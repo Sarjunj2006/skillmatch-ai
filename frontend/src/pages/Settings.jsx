@@ -50,6 +50,44 @@ function Team() {
   )
 }
 
+const SECTIONS = [
+  ['summary', 'Summary', 'Rewritten for each job'],
+  ['skills', 'Skills', 'Reordered so the job\'s skills come first, nothing added'],
+  ['projects', 'Projects', 'Bullet points rephrased, names and tech kept'],
+  ['experience', 'Experience', 'Bullet points rephrased, titles and dates kept'],
+]
+
+function RewriteSettings() {
+  const { user, refresh } = useAuth()
+  const [chosen, setChosen] = useState(user.rewrite_sections || [])
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const toggle = (k) => { setMsg(''); setChosen(chosen.includes(k) ? chosen.filter((x) => x !== k) : [...chosen, k]) }
+  const save = async () => {
+    setErr(''); setMsg('')
+    try { await api('/me/settings', { method: 'PUT', body: { rewrite_sections: chosen } }); await refresh(); setMsg('Saved.') } catch (e) { setErr(e.message) }
+  }
+  return (
+    <div className="card">
+      <h2>AI rewrite sections</h2>
+      <p className="muted small">
+        Tick the resume sections that get a <b>Rewrite with AI</b> button. The AI rewrites only the section you click, so it costs far less
+        than regenerating the whole resume. 4 section rewrites count as 1 AI run.
+      </p>
+      <div className="checks">
+        {SECTIONS.map(([k, label, hint]) => (
+          <label key={k} className="check">
+            <input type="checkbox" checked={chosen.includes(k)} onChange={() => toggle(k)} />
+            <span><b>{label}</b><span className="muted small"> · {hint}</span></span>
+          </label>
+        ))}
+      </div>
+      <div className="bar"><button onClick={save}>Save</button>{msg && <span className="ok-text">{msg}</span>}</div>
+      {err && <div className="err">{err}</div>}
+    </div>
+  )
+}
+
 export default function Settings() {
   const { user, refresh, logout } = useAuth()
   const [text, setText] = useState(user.resume_text || '')
@@ -74,6 +112,7 @@ export default function Settings() {
         <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste your resume text…" />
         <div className="bar"><button onClick={save}>Save resume</button>{msg && <span className="ok-text">{msg}</span>}</div>
       </div>
+      <RewriteSettings />
       {user.role === 'owner' && <Team />}
       <div className="card gap">
         <h2>Account</h2>

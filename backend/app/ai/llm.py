@@ -29,7 +29,7 @@ PRICES = {
 DEFAULT_MAX_JD_CHARS = 6000       # job description text sent to the AI
 DEFAULT_MAX_RESUME_CHARS = 8000   # resume text sent to the AI
 # Upper limits on the AI's answer length (generous: they only stop a runaway answer, they do not shorten normal ones)
-OUT_JD, OUT_RESUME, OUT_PLAN, OUT_TAILOR = 4000, 6000, 8000, 8000
+OUT_JD, OUT_RESUME, OUT_PLAN, OUT_TAILOR, OUT_SECTION = 4000, 6000, 8000, 8000, 4000
 
 
 def _int_env(name: str, default: int) -> int:
@@ -107,6 +107,18 @@ come first; rephrase bullets with strong action verbs and the job's own terminol
 Do not delete projects or bullets unless they are clearly irrelevant, and never shorten the resume to fewer than the original number of projects.
 Fill 'changes' with a short list of what you changed and 'keywords_added' with job keywords you worked in that the resume already supported.
 Return `skills` as the flat union of all skill_groups items."""
+
+REWRITE_BASE = """You improve ONE section of a resume for a specific job, staying 100% truthful.
+HARD RULES: never add a skill, tool, employer, job title, degree, certification, date, number or metric that is not in the resume facts you are given.
+Skills the resume lacks must NOT be claimed. Return only the requested section. 'changes' = 1-3 short notes on what you did;
+'keywords_added' = job keywords you worked in that the resume already supports (empty list if none)."""
+
+REWRITE_RULES = {
+    "summary": "Rewrite the summary (2-4 sentences, resume style, no 'I') for this job using the job's own terminology. State only what the resume facts support.",
+    "skills": "Reorder the items inside each skill group so the skills this job asks for come first. Keep every group label and EXACTLY the same items: no additions, no removals, no renaming.",
+    "projects": "Keep every project in the same order with the same name and tech line. Rephrase bullets with strong action verbs and the job's terminology ONLY where the original bullet supports it. Add no new facts and keep the same number of bullets.",
+    "experience": "Keep every position in the same order with the same title, company and dates. Rephrase bullets with strong action verbs and the job's terminology ONLY where the original bullet supports it. Add no new facts and keep the same number of bullets.",
+}
 
 
 class LLM:
@@ -187,3 +199,25 @@ class LLM:
         })
         # not cached: "Generate again" should give a fresh attempt
         return self._parse(self.smart, TAILOR_SYSTEM, payload, S.TailoredResume, usage, OUT_TAILOR, cacheable=False)
+
+    def rewrite_section(self, section: str, profile: S.ResumeProfile, job_title: str, jd_text: str,
+                        jd_skills: list[dict], usage: Usage):
+        """Rewrite ONE resume section. Sends only that section plus a few facts, so it costs a fraction of a full rewrite."""
+        if self.demo:
+            return demo.rewrite_section(section, profile, jd_skills)
+        p = profile.model_dump()
+        current = {"summary": {"summary": p["summary"]}, "skills": {"skill_groups": p["skill_groups"] or [{"label": "Skills", "items": p["skills"]}]},
+                   "projects": {"projects": p["projects"]}, "experience": {"experience": p["experience"]}}[section]
+        facts = {"skills": p["skills"][:80], "projects": [{"name": x["name"], "tech": x["tech"]} for x in p["projects"]],
+                 "experience": [{"title": x["title"], "company": x["company"]} for x in p["experience"]],
+                 "education": [x["degree"] for x in p["education"]]}
+        payload = json.dumps({
+            "job_title": job_title,
+            "job_description": jd_text[:self.max_jd],
+            "job_skills": [{k: x[k] for k in ("name", "requirement", "status")} for x in jd_skills],
+            "resume_facts": facts,
+            "section_to_rewrite": current,
+        })
+        # not cached: "Rewrite again" should give a fresh attempt
+        return self._parse(self.smart, REWRITE_BASE + "\n" + REWRITE_RULES[section], payload, S.REWRITE_SCHEMAS[section],
+                           usage, OUT_SECTION, cacheable=False)

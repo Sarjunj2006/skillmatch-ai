@@ -11,7 +11,8 @@ from ..ai.llm import Usage
 from ..db import get_db
 from ..deps import current_user
 from ..models import Analysis, ResumeVersion, Tenant, User
-from ..services import check_text, ensure_quota, get_llm, iso, log_usage, run_analysis
+from ..services import (SECTION_LABELS, apply_rewrite, check_text, ensure_quota, get_llm, iso, log_usage, rewrite_sections,
+                        run_analysis, section_value)
 
 router = APIRouter(prefix="/api", tags=["analyses"])
 
@@ -117,6 +118,79 @@ def tailor_resume(analysis_id: int, user: User = Depends(current_user), db: Sess
     return rv.data
 
 
+@router.post("/analyses/{analysis_id}/resume/start", status_code=201)
+def start_resume(analysis_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Free, no AI: start the editable resume from your own parsed resume. Rewrite sections one by one afterwards."""
+    a = _get(db, user, analysis_id)
+    existing = _latest_resume(db, a)
+    if existing:
+        return existing.data
+    missing = [s["name"] for s in a.result["skills"] if s["status"] == "missing" and s["requirement"] == "required"]
+    data = {"resume": normalize_profile(a.result["profile"]), "changes": [], "keywords_added": [],
+            "warnings": [f"Not claimed (not found in your resume): {', '.join(missing)}"] if missing else []}
+    rv = ResumeVersion(tenant_id=user.tenant_id, user_id=user.id, analysis_id=a.id, data=data)
+    db.add(rv)
+    db.commit()
+    return rv.data
+
+
+class RewriteIn(BaseModel):
+    section: str
+
+
+@router.post("/analyses/{analysis_id}/resume/rewrite")
+def rewrite_resume_section(analysis_id: int, body: RewriteIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """AI rewrite of ONE section of the current resume. Much cheaper than regenerating everything."""
+    a = _get(db, user, analysis_id)
+    section = body.section
+    if section not in SECTION_LABELS:
+        raise HTTPException(400, "Unknown section.")
+    if section not in rewrite_sections(db, user):
+        raise HTTPException(400, f"AI rewrite is turned off for {SECTION_LABELS[section]}. Turn it on in Settings.")
+    rv = _latest_resume(db, a)
+    if not rv:
+        raise HTTPException(404, "Start the resume first.")
+    profile = normalize_profile(rv.data["resume"])
+    has_content = (profile["skill_groups"] or profile["skills"]) if section == "skills" else profile[section]
+    if not has_content:
+        raise HTTPException(400, f"There is nothing in {SECTION_LABELS[section]} to rewrite.")
+    ensure_quota(db, db.get(Tenant, user.tenant_id))
+    usage = Usage()
+    try:
+        out = get_llm().rewrite_section(section, S.ResumeProfile(**profile), a.job_title, a.jd_text, a.result["skills"], usage)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"AI request failed: {e}")
+    new_profile = apply_rewrite(profile, section, out)
+    old = rv.data
+    label = SECTION_LABELS[section]
+    kw = list(old.get("keywords_added", []))
+    kw += [k for k in out.keywords_added if k.lower() not in {x.lower() for x in kw}]
+    rv.data = {**old, "resume": new_profile, "keywords_added": kw,
+               "changes": [*old.get("changes", []), *[f"{label}: {c}" for c in out.changes]],
+               "last_rewrite": {"section": section, "before": section_value(profile, section),
+                                "changes": old.get("changes", []), "keywords_added": old.get("keywords_added", [])}}
+    log_usage(db, user, "rewrite", usage, get_llm().mode)
+    db.commit()
+    return rv.data
+
+
+@router.post("/analyses/{analysis_id}/resume/undo")
+def undo_rewrite(analysis_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Put back the section as it was before the last AI rewrite."""
+    a = _get(db, user, analysis_id)
+    rv = _latest_resume(db, a)
+    last = rv.data.get("last_rewrite") if rv else None
+    if not last:
+        raise HTTPException(404, "Nothing to undo.")
+    profile = {**normalize_profile(rv.data["resume"]), **last["before"]}
+    data = {k: v for k, v in rv.data.items() if k != "last_rewrite"}
+    rv.data = {**data, "resume": normalize_profile(profile), "changes": last["changes"], "keywords_added": last["keywords_added"]}
+    db.commit()
+    return rv.data
+
+
 def _clean(v):
     """Trim strings, drop empty list items and entries whose fields are all empty."""
     if isinstance(v, str):
@@ -138,7 +212,8 @@ def edit_resume(analysis_id: int, body: S.ResumeProfile, user: User = Depends(cu
         raise HTTPException(404, "Generate a tailored resume first.")
     if len(body.model_dump_json()) > 100_000:
         raise HTTPException(400, "Resume is too large.")
-    rv.data = {**rv.data, "resume": normalize_profile(_clean(body.model_dump())), "edited": True}   # new dict so the JSON change is saved
+    kept = {k: v for k, v in rv.data.items() if k != "last_rewrite"}        # a manual edit ends the "undo" chance
+    rv.data = {**kept, "resume": normalize_profile(_clean(body.model_dump())), "edited": True}   # new dict so the JSON change is saved
     db.commit()
     return rv.data
 

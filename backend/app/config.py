@@ -16,6 +16,11 @@ PLANS = {
 }
 
 
+# Sections of the resume the AI can rewrite one at a time, and how many such rewrites count as ONE AI run
+REWRITE_SECTIONS = ("summary", "skills", "projects", "experience")
+REWRITES_PER_RUN = 4
+
+
 def normalize_db_url(url: str) -> str:
     """Render (and Heroku) give postgres:// or postgresql:// URLs; SQLAlchemy needs the psycopg 3 driver name."""
     for prefix in ("postgres://", "postgresql://"):

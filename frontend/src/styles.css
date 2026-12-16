@@ -104,3 +104,12 @@ form.inline{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap} form.inline inp
 .resume .tech{font-style:italic;color:#333;margin:1px 0 2px}
 .resume .skline{margin:1px 0}
 .resume button.add-exp{margin-top:12px;border-style:dashed}
+
+.sec-btns{display:inline-flex;gap:6px;align-items:center}
+.resume button.ghost.tiny.ai{color:#6b3fc4;border-color:#d9cdf0}
+.sec.working{opacity:.65}
+.undo-bar{display:flex;gap:12px;align-items:center;background:#f3f6fc;border:1px solid #c9d2e3;border-radius:8px;padding:6px 12px;margin:8px 0;color:#223}
+.checks{display:grid;gap:10px;margin:12px 0}
+.check{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.check input{width:auto;margin-top:3px}
+.undo-bar button.ghost{color:#2f5fc4;border:1px solid #c9d2e3;background:#fff;font-size:12px;padding:2px 12px}

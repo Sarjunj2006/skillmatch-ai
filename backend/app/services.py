@@ -11,7 +11,7 @@ from .ai import matching
 from .ai import schemas as S
 from .ai.schemas import normalize_profile
 from .ai.llm import LLM, Usage
-from .models import Tenant, UsageLog, User
+from .models import Tenant, UsageLog, User, UserSettings
 
 _llm: LLM | None = None
 
@@ -50,10 +50,13 @@ def plan_limit(tenant: Tenant) -> int:
 
 
 def runs_this_month(db: Session, tenant_id: int, user_id: int | None = None) -> int:
+    """AI runs used. Single-section rewrites are cheap, so config.REWRITES_PER_RUN of them count as one run."""
     q = select(func.count(UsageLog.id)).where(UsageLog.tenant_id == tenant_id, UsageLog.created_at >= month_start())
     if user_id is not None:
         q = q.where(UsageLog.user_id == user_id)
-    return db.scalar(q) or 0
+    full = db.scalar(q.where(UsageLog.action != "rewrite")) or 0
+    rewrites = db.scalar(q.where(UsageLog.action == "rewrite")) or 0
+    return full + -(-rewrites // config.REWRITES_PER_RUN)
 
 
 def ensure_quota(db: Session, tenant: Tenant) -> None:
@@ -74,7 +77,73 @@ def me_payload(db: Session, user: User) -> dict:
         "tenant": {"id": tenant.id, "name": tenant.name, "plan": tenant.plan,
                    "runs_used": runs_this_month(db, tenant.id), "runs_limit": plan_limit(tenant)},
         "ai_mode": get_llm().mode,
+        "rewrite_sections": rewrite_sections(db, user),
     }
+
+
+def rewrite_sections(db: Session, user: User) -> list[str]:
+    """Resume sections this user allows the AI to rewrite (Settings page). Default: all of them."""
+    row = db.get(UserSettings, user.id)
+    chosen = (row.data or {}).get("rewrite_sections") if row else None
+    if chosen is None:
+        return list(config.REWRITE_SECTIONS)
+    return [x for x in config.REWRITE_SECTIONS if x in chosen]
+
+
+def set_rewrite_sections(db: Session, user: User, sections: list[str]) -> list[str]:
+    clean = [x for x in config.REWRITE_SECTIONS if x in sections]
+    row = db.get(UserSettings, user.id)
+    if row is None:
+        db.add(UserSettings(user_id=user.id, data={"rewrite_sections": clean}))
+    else:
+        row.data = {**(row.data or {}), "rewrite_sections": clean}      # new dict so the JSON change is saved
+    db.commit()
+    return clean
+
+
+# ---------- one-section rewrite ----------
+SECTION_LABELS = {"summary": "Summary", "skills": "Skills", "projects": "Projects", "experience": "Experience"}
+
+
+def section_value(profile: dict, section: str) -> dict:
+    if section == "skills":
+        return {"skill_groups": profile["skill_groups"], "skills": profile["skills"]}
+    return {section: profile[section]}
+
+
+def apply_rewrite(profile: dict, section: str, out) -> dict:
+    """Merge the AI's answer into the profile, enforcing that it cannot invent or drop anything it should not touch."""
+    bad = HTTPException(502, "The AI returned an unexpected result, so nothing was changed. Please try again.")
+    p = dict(profile)
+    if section == "summary":
+        if not out.summary.strip():
+            raise bad
+        p["summary"] = out.summary.strip()
+    elif section == "skills":
+        orig = p["skill_groups"] or [{"label": "Skills", "items": p["skills"]}]
+        by_label = {g.label.strip().lower(): g.items for g in out.skill_groups}
+        groups = []
+        for g in orig:
+            canon = {x.lower(): x for x in g["items"]}
+            ordered, seen = [], set()
+            for x in by_label.get(g["label"].strip().lower(), []):
+                k = x.strip().lower()
+                if k in canon and k not in seen:          # only skills that were already there, each once
+                    seen.add(k)
+                    ordered.append(canon[k])
+            ordered += [x for x in g["items"] if x.lower() not in seen]   # anything the AI dropped goes back at the end
+            groups.append({"label": g["label"], "items": ordered})
+        p["skill_groups"] = groups
+    else:                                                 # projects / experience: same entries, new bullets only
+        new = getattr(out, section)
+        if len(new) != len(p[section]):
+            raise bad
+        merged = []
+        for old, n in zip(p[section], new):
+            bullets = [b.strip() for b in n.bullets if b.strip()]
+            merged.append({**old, "bullets": bullets or old["bullets"]})
+        p[section] = merged
+    return normalize_profile(p)
 
 
 # ---------- analysis pipeline ----------

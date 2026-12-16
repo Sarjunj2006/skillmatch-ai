@@ -103,3 +103,31 @@ class TailoredResume(BaseModel):
     changes: list[str]
     keywords_added: list[str]
     warnings: list[str]
+
+
+# ---------- One-section rewrites ----------
+class SummaryRewrite(BaseModel):
+    summary: str
+    changes: list[str]
+    keywords_added: list[str]
+
+
+class SkillsRewrite(BaseModel):
+    skill_groups: list[SkillGroup]
+    changes: list[str]
+    keywords_added: list[str]
+
+
+class ProjectsRewrite(BaseModel):
+    projects: list[ProjectItem]
+    changes: list[str]
+    keywords_added: list[str]
+
+
+class ExperienceRewrite(BaseModel):
+    experience: list[ExperienceItem]
+    changes: list[str]
+    keywords_added: list[str]
+
+
+REWRITE_SCHEMAS = {"summary": SummaryRewrite, "skills": SkillsRewrite, "projects": ProjectsRewrite, "experience": ExperienceRewrite}

@@ -19,6 +19,9 @@ PLANS = {
 # Sections of the resume the AI can rewrite one at a time, and how many such rewrites count as ONE AI run
 REWRITE_SECTIONS = ("summary", "skills", "projects", "experience")
 REWRITES_PER_RUN = 4
+# Writing-pattern boxes in Settings: one per section plus 'words to use' / 'words to avoid'. Max characters each.
+PATTERN_KEYS = ("summary", "skills", "projects", "experience", "use_words", "avoid_words")
+PATTERN_MAX = 1000
 
 
 def normalize_db_url(url: str) -> str:

@@ -11,8 +11,8 @@ from ..ai.llm import Usage
 from ..db import get_db
 from ..deps import current_user
 from ..models import Analysis, ResumeVersion, Tenant, User
-from ..services import (SECTION_LABELS, apply_rewrite, check_text, ensure_quota, get_llm, iso, log_usage, rewrite_sections,
-                        run_analysis, section_value)
+from ..services import (SECTION_LABELS, apply_rewrite, check_text, ensure_quota, get_llm, get_patterns, iso, log_usage,
+                        pattern_notes, rewrite_sections, run_analysis, run_rewrites, section_value)
 
 router = APIRouter(prefix="/api", tags=["analyses"])
 
@@ -98,19 +98,28 @@ def delete_analysis(analysis_id: int, user: User = Depends(current_user), db: Se
     db.commit()
 
 
+def _missing_warning(a: Analysis) -> list[str]:
+    missing = [x["name"] for x in a.result["skills"] if x["status"] == "missing" and x["requirement"] == "required"]
+    return [f"Not claimed (not found in your resume): {', '.join(missing)}"] if missing else []
+
+
 @router.post("/analyses/{analysis_id}/resume", status_code=201)
 def tailor_resume(analysis_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Generate with AI: rewrites ONLY the sections ticked in Settings, following the user's writing patterns.
+    Everything else (contact, headline, education, certifications, unticked sections) stays exactly as written."""
     a = _get(db, user, analysis_id)
+    ticked = rewrite_sections(db, user)
+    if not ticked:
+        raise HTTPException(400, "No sections are ticked in Settings > AI rewrite sections. Tick at least one, or use 'Start my resume (free)'.")
     ensure_quota(db, db.get(Tenant, user.tenant_id))
+    profile = normalize_profile(a.result["profile"])
+    sections = [x for x in ticked if (profile["skill_groups"] or profile["skills"] if x == "skills" else profile[x])]
     usage = Usage()
-    try:
-        out = get_llm().tailor_resume(S.ResumeProfile(**normalize_profile(a.result["profile"])), a.job_title, a.jd_text, a.result["skills"], usage)
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(502, f"AI request failed: {e}")
-    data = out.model_dump()
-    data["resume"] = normalize_profile(data["resume"])
+    changes, keywords, notes = [], [], []
+    if sections:
+        profile, changes, keywords, notes = run_rewrites(profile, sections, a.job_title, a.jd_text, a.result["skills"],
+                                                         get_patterns(db, user), usage)
+    data = {"resume": profile, "changes": changes, "keywords_added": keywords, "warnings": _missing_warning(a), "pattern_notes": notes}
     rv = ResumeVersion(tenant_id=user.tenant_id, user_id=user.id, analysis_id=a.id, data=data)
     db.add(rv)
     log_usage(db, user, "tailor", usage, get_llm().mode)
@@ -125,9 +134,7 @@ def start_resume(analysis_id: int, user: User = Depends(current_user), db: Sessi
     existing = _latest_resume(db, a)
     if existing:
         return existing.data
-    missing = [s["name"] for s in a.result["skills"] if s["status"] == "missing" and s["requirement"] == "required"]
-    data = {"resume": normalize_profile(a.result["profile"]), "changes": [], "keywords_added": [],
-            "warnings": [f"Not claimed (not found in your resume): {', '.join(missing)}"] if missing else []}
+    data = {"resume": normalize_profile(a.result["profile"]), "changes": [], "keywords_added": [], "warnings": _missing_warning(a)}
     rv = ResumeVersion(tenant_id=user.tenant_id, user_id=user.id, analysis_id=a.id, data=data)
     db.add(rv)
     db.commit()
@@ -157,7 +164,8 @@ def rewrite_resume_section(analysis_id: int, body: RewriteIn, user: User = Depen
     ensure_quota(db, db.get(Tenant, user.tenant_id))
     usage = Usage()
     try:
-        out = get_llm().rewrite_section(section, S.ResumeProfile(**profile), a.job_title, a.jd_text, a.result["skills"], usage)
+        patterns = get_patterns(db, user)
+        out = get_llm().rewrite_section(section, S.ResumeProfile(**profile), a.job_title, a.jd_text, a.result["skills"], usage, patterns)
     except HTTPException:
         raise
     except Exception as e:
@@ -167,10 +175,12 @@ def rewrite_resume_section(analysis_id: int, body: RewriteIn, user: User = Depen
     label = SECTION_LABELS[section]
     kw = list(old.get("keywords_added", []))
     kw += [k for k in out.keywords_added if k.lower() not in {x.lower() for x in kw}]
-    rv.data = {**old, "resume": new_profile, "keywords_added": kw,
+    notes = [n for n in old.get("pattern_notes", []) if not n.startswith(label + ":")] + pattern_notes(section, new_profile, patterns)
+    rv.data = {**old, "resume": new_profile, "keywords_added": kw, "pattern_notes": notes,
                "changes": [*old.get("changes", []), *[f"{label}: {c}" for c in out.changes]],
                "last_rewrite": {"section": section, "before": section_value(profile, section),
-                                "changes": old.get("changes", []), "keywords_added": old.get("keywords_added", [])}}
+                                "changes": old.get("changes", []), "keywords_added": old.get("keywords_added", []),
+                                "pattern_notes": old.get("pattern_notes", [])}}
     log_usage(db, user, "rewrite", usage, get_llm().mode)
     db.commit()
     return rv.data
@@ -186,7 +196,8 @@ def undo_rewrite(analysis_id: int, user: User = Depends(current_user), db: Sessi
         raise HTTPException(404, "Nothing to undo.")
     profile = {**normalize_profile(rv.data["resume"]), **last["before"]}
     data = {k: v for k, v in rv.data.items() if k != "last_rewrite"}
-    rv.data = {**data, "resume": normalize_profile(profile), "changes": last["changes"], "keywords_added": last["keywords_added"]}
+    rv.data = {**data, "resume": normalize_profile(profile), "changes": last["changes"], "keywords_added": last["keywords_added"],
+               "pattern_notes": last.get("pattern_notes", [])}
     db.commit()
     return rv.data
 

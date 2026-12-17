@@ -297,6 +297,7 @@ export default function ResumeView({ data, analysisId, onChange }) {
       </div>
 
       <Notes title="What the AI changed" items={data.changes} />
+      <Notes title="Your writing patterns" items={data.pattern_notes || []} />
       <Notes title="Keywords worked in" items={data.keywords_added} />
       <Notes title="Not claimed (not in your resume)" items={data.warnings} cls="warn" />
       <div className="small muted top-gap">Review everything before sending. The AI is told never to invent experience, but you are responsible for what you submit.</div>

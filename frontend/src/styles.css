@@ -113,3 +113,7 @@ form.inline{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap} form.inline inp
 .check{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
 .check input{width:auto;margin-top:3px}
 .undo-bar button.ghost{color:#2f5fc4;border:1px solid #c9d2e3;background:#fff;font-size:12px;padding:2px 12px}
+.patterns{display:grid;gap:12px;margin:12px 0}
+.patterns label{display:grid;gap:4px;font-weight:600;font-size:13px}
+.patterns textarea{font-weight:400}
+.patterns textarea{min-height:60px;height:auto;resize:vertical}

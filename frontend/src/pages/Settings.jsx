@@ -71,8 +71,9 @@ function RewriteSettings() {
     <div className="card">
       <h2>AI rewrite sections</h2>
       <p className="muted small">
-        Tick the resume sections that get a <b>Rewrite with AI</b> button. The AI rewrites only the section you click, so it costs far less
-        than regenerating the whole resume. 4 section rewrites count as 1 AI run.
+        Tick the resume sections the AI may change. Each ticked section gets a <b>Rewrite with AI</b> button, and the
+        <b> Generate with AI</b> button changes only the ticked sections. Everything else stays exactly as you wrote it.
+        4 section rewrites count as 1 AI run.
       </p>
       <div className="checks">
         {SECTIONS.map(([k, label, hint]) => (
@@ -83,6 +84,46 @@ function RewriteSettings() {
         ))}
       </div>
       <div className="bar"><button onClick={save}>Save</button>{msg && <span className="ok-text">{msg}</span>}</div>
+      {err && <div className="err">{err}</div>}
+    </div>
+  )
+}
+
+const PATTERN_BOXES = [
+  ['summary', 'Summary pattern', 'e.g. Role | main skills | what I am aiming for', 3],
+  ['skills', 'Skills pattern', 'e.g. Group by Languages, Frameworks, Tools. Most important first', 3],
+  ['projects', 'Project bullet pattern', 'e.g. Action verb + what I built + tech used + result', 3],
+  ['experience', 'Experience bullet pattern', 'e.g. Action verb + task + impact, one line each', 3],
+  ['use_words', 'Words to use', 'Separate with commas, e.g. end-to-end, production-ready, scalable', 2],
+  ['avoid_words', 'Words to avoid', 'Separate with commas, e.g. responsible for, worked on, helped', 2],
+]
+
+function PatternSettings() {
+  const { user, refresh } = useAuth()
+  const [p, setP] = useState(user.patterns || {})
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const save = async () => {
+    setErr(''); setMsg('')
+    try { await api('/me/settings', { method: 'PUT', body: { patterns: p } }); await refresh(); setMsg('Saved.') } catch (e) { setErr(e.message) }
+  }
+  return (
+    <div className="card">
+      <h2>Writing patterns</h2>
+      <p className="muted small">
+        Your own style rules. Every time the AI rewrites a section, it follows the pattern for that section and works in your words.
+        They only change the wording. The AI still never adds a skill or fact that is not in your resume, so a word it cannot support is left out.
+        You can leave any box empty.
+      </p>
+      <div className="patterns">
+        {PATTERN_BOXES.map(([k, label, ph, rows]) => (
+          <label key={k}>{label}
+            <textarea rows={rows} maxLength={1000} placeholder={ph} value={p[k] || ''}
+                      onChange={(e) => { setMsg(''); setP({ ...p, [k]: e.target.value }) }} />
+          </label>
+        ))}
+      </div>
+      <div className="bar"><button onClick={save}>Save patterns</button>{msg && <span className="ok-text">{msg}</span>}</div>
       {err && <div className="err">{err}</div>}
     </div>
   )
@@ -113,6 +154,7 @@ export default function Settings() {
         <div className="bar"><button onClick={save}>Save resume</button>{msg && <span className="ok-text">{msg}</span>}</div>
       </div>
       <RewriteSettings />
+      <PatternSettings />
       {user.role === 'owner' && <Team />}
       <div className="card gap">
         <h2>Account</h2>

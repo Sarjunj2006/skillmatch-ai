@@ -8,7 +8,7 @@ from ..db import get_db
 from ..deps import current_user
 from ..models import AICache, Analysis, ResumeVersion, Tenant, UsageLog, User, UserSettings
 from ..security import DUMMY_HASH, hash_password, make_token, throttle, verify_password
-from ..services import check_text, me_payload, set_rewrite_sections
+from ..services import check_text, get_patterns, me_payload, rewrite_sections, set_patterns, set_rewrite_sections
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -83,14 +83,19 @@ def save_resume(body: ResumeIn, user: User = Depends(current_user), db: Session 
 
 
 class SettingsIn(BaseModel):
-    rewrite_sections: list[str]
+    rewrite_sections: list[str] | None = None     # each Settings card saves its own part
+    patterns: dict[str, str] | None = None
 
 
 @router.put("/me/settings")
 def save_settings(body: SettingsIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    if any(x not in config.REWRITE_SECTIONS for x in body.rewrite_sections):
-        raise HTTPException(400, "Unknown section.")
-    return {"rewrite_sections": set_rewrite_sections(db, user, body.rewrite_sections)}
+    if body.rewrite_sections is not None:
+        if any(x not in config.REWRITE_SECTIONS for x in body.rewrite_sections):
+            raise HTTPException(400, "Unknown section.")
+        set_rewrite_sections(db, user, body.rewrite_sections)
+    if body.patterns is not None:
+        set_patterns(db, user, body.patterns)
+    return {"rewrite_sections": rewrite_sections(db, user), "patterns": get_patterns(db, user)}
 
 
 @router.delete("/me", status_code=204)

@@ -245,24 +245,6 @@ def learning_plan(gaps: list[dict]) -> S.LearningPlan:
     return S.LearningPlan(summary="Demo mode: add your OpenAI API key for a personalised plan.", items=items)
 
 
-def tailor(profile: S.ResumeProfile, jd_skills: list[dict], job_title: str) -> S.TailoredResume:
-    """Demo mode only reorders skills (job-relevant first). It never rewrites or invents anything."""
-    have = {s["name"].lower() for s in jd_skills if s["status"] == "matched"}
-    first = lambda items: sorted(items, key=lambda s: s.lower() not in have)  # noqa: E731  (stable sort)
-    p = profile.model_copy(update={
-        "skills": first(profile.skills),
-        "skill_groups": [S.SkillGroup(label=g.label, items=first(g.items)) for g in profile.skill_groups],
-    })
-    miss = [s["name"] for s in jd_skills if s["status"] == "missing" and s["requirement"] == "required"]
-    return S.TailoredResume(
-        resume=p,
-        changes=["Demo mode: skills the job asks for were moved to the front of each skill group. Everything else is your original text. "
-                 "Connect an OpenAI key for AI rewriting of the summary and bullets."],
-        keywords_added=[],
-        warnings=[f"Not claimed (not found in your resume): {', '.join(miss)}"] if miss else [],
-    )
-
-
 def rewrite_section(section: str, profile: S.ResumeProfile, jd_skills: list[dict]):
     """Demo mode: only skills can be reordered. Text sections come back unchanged (rewriting needs the AI)."""
     note = ["Demo mode: connect an OpenAI key to rewrite this section. Your text was left unchanged."]

@@ -97,14 +97,6 @@ class LearningPlan(BaseModel):
     items: list[LearningItem]
 
 
-# ---------- Tailored resume ----------
-class TailoredResume(BaseModel):
-    resume: ResumeProfile
-    changes: list[str]
-    keywords_added: list[str]
-    warnings: list[str]
-
-
 # ---------- One-section rewrites ----------
 class SummaryRewrite(BaseModel):
     summary: str

@@ -3,7 +3,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from app import config, services
-from app.ai import schemas as S
 from app.ai.llm import LLM
 from tests.conftest import JD, make_user
 from tests.test_cost import FakeCompletions
@@ -11,36 +10,9 @@ from tests.test_cost import FakeCompletions
 REAL_CV = (Path(__file__).parent / "sample_resume_pattern.txt").read_text(encoding="utf-8")
 
 
-class RewriteFake(FakeCompletions):
-    """Answers section rewrites the way a misbehaving model might, to prove the server-side guards."""
-    mode = "good"
-
-    def parse(self, model, messages, response_format, max_completion_tokens=None):
-        if response_format.__name__ in ("SummaryRewrite", "SkillsRewrite", "ProjectsRewrite", "ExperienceRewrite"):
-            import json
-            sec = json.loads(messages[1]["content"])["section_to_rewrite"]
-            self.calls.append({"schema": response_format.__name__, "user": messages[1]["content"], "max": max_completion_tokens})
-            if response_format is S.SummaryRewrite:
-                parsed = S.SummaryRewrite(summary="Sharper summary for this job.", changes=["Reworded"], keywords_added=["RAG"])
-            elif response_format is S.SkillsRewrite:
-                groups = sec["skill_groups"]
-                items = ["Kubernetes (invented)"] + list(reversed(groups[0]["items"]))[:-1]     # invents one, drops one
-                parsed = S.SkillsRewrite(skill_groups=[S.SkillGroup(label=groups[0]["label"], items=items)], changes=["Reordered"], keywords_added=[])
-            elif response_format is S.ProjectsRewrite:
-                prj = sec["projects"] + ([{"name": "Invented", "tech": "", "bullets": ["x"]}] if self.mode == "bad" else [])
-                parsed = S.ProjectsRewrite(projects=[S.ProjectItem(name="CHANGED NAME", tech="Invented tech", bullets=["Engineered a retrieval pipeline"])
-                                                      if self.mode != "bad" else S.ProjectItem(**x) for x in prj],
-                                           changes=["Stronger verbs"], keywords_added=[])
-            else:
-                parsed = S.ExperienceRewrite(experience=[], changes=[], keywords_added=[])
-            usage = SimpleNamespace(prompt_tokens=50, completion_tokens=20)
-            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed, refusal=None))], usage=usage)
-        return super().parse(model, messages, response_format, max_completion_tokens)
-
-
 def setup(client, monkeypatch, mode="good"):
     llm = LLM(); llm.demo = False
-    comp = RewriteFake(); comp.mode = mode
+    comp = FakeCompletions(); comp.mode = mode
     llm.client = SimpleNamespace(chat=SimpleNamespace(completions=comp))
     monkeypatch.setattr(services, "_llm", llm)
     h, _ = make_user(client, org="Rewrite Co " + mode)
@@ -52,10 +24,10 @@ def test_settings_default_and_save(client):
     h, _ = make_user(client, org="Settings Co")
     assert client.get("/api/me", headers=h).json()["rewrite_sections"] == list(config.REWRITE_SECTIONS)
     r = client.put("/api/me/settings", headers=h, json={"rewrite_sections": ["summary"]})
-    assert r.json() == {"rewrite_sections": ["summary"]}
+    assert r.json()["rewrite_sections"] == ["summary"]
     assert client.get("/api/me", headers=h).json()["rewrite_sections"] == ["summary"]
     assert client.put("/api/me/settings", headers=h, json={"rewrite_sections": ["nonsense"]}).status_code == 400
-    assert client.put("/api/me/settings", headers=h, json={"rewrite_sections": []}).json() == {"rewrite_sections": []}
+    assert client.put("/api/me/settings", headers=h, json={"rewrite_sections": []}).json()["rewrite_sections"] == []
 
 
 def test_start_is_free_and_rewrite_only_touches_one_section(client, monkeypatch):
@@ -70,7 +42,7 @@ def test_start_is_free_and_rewrite_only_touches_one_section(client, monkeypatch)
     r = client.post(f"/api/analyses/{aid}/resume/rewrite", headers=h, json={"section": "summary"})
     assert r.status_code == 200, r.text
     d = r.json()
-    assert d["resume"]["summary"] == "Sharper summary for this job."
+    assert d["resume"]["summary"] == "Built end-to-end LLM apps. Sharper summary for this job."
     assert d["resume"]["projects"] == orig["projects"] and d["resume"]["skill_groups"] == orig["skill_groups"]   # nothing else changed
     assert any(c.startswith("Summary:") for c in d["changes"]) and "RAG" in d["keywords_added"]
     sent = comp.calls[0]["user"]
@@ -98,7 +70,7 @@ def test_project_rewrite_keeps_names_and_tech_and_rejects_wrong_count(client, mo
     d = client.post(f"/api/analyses/{aid}/resume/rewrite", headers=h, json={"section": "projects"}).json()
     p0, o0 = d["resume"]["projects"][0], orig["projects"][0]
     assert p0["name"] == o0["name"] and p0["tech"] == o0["tech"]            # the AI tried to rename it: ignored
-    assert p0["bullets"] == ["Engineered a retrieval pipeline"]
+    assert p0["bullets"] == ["Engineered a worked on retrieval pipeline"]
     comp.mode = "bad"                                                       # now the AI adds a project
     r = client.post(f"/api/analyses/{aid}/resume/rewrite", headers=h, json={"section": "projects"})
     assert r.status_code == 502 and "nothing was changed" in r.json()["detail"]
@@ -137,3 +109,63 @@ def test_demo_mode_rewrite_is_safe(client):
     orig = client.post(f"/api/analyses/{aid}/resume/start", headers=h).json()["resume"]
     d = client.post(f"/api/analyses/{aid}/resume/rewrite", headers=h, json={"section": "summary"}).json()
     assert d["resume"]["summary"] == orig["summary"] and "Demo mode" in d["changes"][0]
+
+
+# ---------- writing patterns ----------
+def test_patterns_are_saved_validated_and_kept_when_ticks_change(client):
+    h, _ = make_user(client, org="Pattern Co")
+    me = client.get("/api/me", headers=h).json()
+    assert me["patterns"] == {k: "" for k in config.PATTERN_KEYS}
+    r = client.put("/api/me/settings", headers=h, json={"patterns": {"summary": "Role | skills | goal", "use_words": "end-to-end"}})
+    assert r.status_code == 200 and r.json()["patterns"]["summary"] == "Role | skills | goal" and r.json()["patterns"]["projects"] == ""
+    client.put("/api/me/settings", headers=h, json={"rewrite_sections": ["summary"]})          # a different card saves: patterns survive
+    assert client.get("/api/me", headers=h).json()["patterns"]["use_words"] == "end-to-end"
+    assert client.put("/api/me/settings", headers=h, json={"patterns": {"hack": "x"}}).status_code == 400
+    assert client.put("/api/me/settings", headers=h, json={"patterns": {"summary": "x" * 1001}}).status_code == 400
+
+
+def test_patterns_reach_the_prompt_and_are_checked_after(client, monkeypatch):
+    h, aid, comp = setup(client, monkeypatch)
+    client.post(f"/api/analyses/{aid}/resume/start", headers=h)
+    client.put("/api/me/settings", headers=h, json={"patterns": {
+        "summary": "Role | main skills | aim", "projects": "Action verb + what + tech + result",
+        "use_words": "end-to-end, production-ready", "avoid_words": "worked on"}})
+    comp.calls.clear()
+    d = client.post(f"/api/analyses/{aid}/resume/rewrite", headers=h, json={"section": "summary"}).json()
+    system = comp.calls[0]["system"]
+    assert "Role | main skills | aim" in system and "end-to-end" in system and "worked on" in system
+    assert "Action verb + what + tech + result" not in system                  # another section's pattern is not sent
+    assert any("uses your words: end-to-end" in n for n in d["pattern_notes"])       # the report says which words made it in
+    assert not any("avoid" in n for n in d["pattern_notes"])
+    d = client.post(f"/api/analyses/{aid}/resume/rewrite", headers=h, json={"section": "projects"}).json()
+    assert any("still contains words you wanted to avoid: worked on" in n for n in d["pattern_notes"])   # the fake AI used one
+    assert any(n.startswith("Summary:") for n in d["pattern_notes"])             # the earlier summary note is kept
+    u = client.post(f"/api/analyses/{aid}/resume/undo", headers=h).json()
+    assert not any(n.startswith("Projects:") for n in u["pattern_notes"])
+
+
+def test_generate_follows_ticks_and_patterns(client, monkeypatch):
+    h, aid, comp = setup(client, monkeypatch)
+    orig = client.post(f"/api/analyses/{aid}/resume/start", headers=h).json()["resume"]
+    assert client.delete(f"/api/analyses/{aid}", headers=h).status_code == 204
+    aid = client.post("/api/analyses", headers=h, json={"job_description": JD, "resume_text": REAL_CV}).json()["id"]
+    client.put("/api/me/settings", headers=h, json={"rewrite_sections": ["summary", "projects"],
+                                                    "patterns": {"summary": "Role | skills | aim"}})
+    comp.calls.clear()
+    d = client.post(f"/api/analyses/{aid}/resume", headers=h).json()
+    assert sorted(c["schema"] for c in comp.calls) == ["ProjectsRewrite", "SummaryRewrite"]      # only the ticked sections were sent
+    r = d["resume"]
+    assert r["summary"].startswith("Built end-to-end") and r["projects"][0]["bullets"] == ["Engineered a worked on retrieval pipeline"]
+    assert r["projects"][0]["name"] == orig["projects"][0]["name"]                              # names stay
+    assert r["skill_groups"] == orig["skill_groups"] and r["education"] == orig["education"]    # unticked / untouched sections identical
+    assert any(c.startswith("Summary:") for c in d["changes"]) and any(c.startswith("Projects:") for c in d["changes"])
+    # an unusable answer for one section keeps the original text for that section only
+    comp.mode = "bad"
+    d2 = client.post(f"/api/analyses/{aid}/resume", headers=h).json()
+    assert d2["resume"]["projects"] == orig["projects"] and d2["resume"]["summary"].startswith("Built end-to-end")
+    assert any("not usable" in n for n in d2["pattern_notes"])
+    # nothing ticked: clear message, no AI call
+    client.put("/api/me/settings", headers=h, json={"rewrite_sections": []})
+    comp.calls.clear()
+    r = client.post(f"/api/analyses/{aid}/resume", headers=h)
+    assert r.status_code == 400 and "Settings" in r.json()["detail"] and not comp.calls

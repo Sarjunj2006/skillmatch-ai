@@ -1,4 +1,5 @@
 """Cost controls: answer cache, input limits and output caps. Uses a fake OpenAI client, so no key and no spending."""
+import json
 from types import SimpleNamespace
 
 from sqlalchemy import func, select
@@ -12,13 +13,16 @@ from tests.conftest import CV, JD, make_user
 
 
 class FakeCompletions:
+    """Stands in for client.chat.completions. mode="bad" makes section rewrites misbehave (extra project)."""
+    mode = "good"
+
     def __init__(self):
         self.calls = []
 
     def parse(self, model, messages, response_format, max_completion_tokens=None):
-        self.calls.append({"model": model, "user": messages[1]["content"], "schema": response_format.__name__,
-                           "max": max_completion_tokens})
         text = messages[1]["content"]
+        self.calls.append({"model": model, "system": messages[0]["content"], "user": text, "schema": response_format.__name__,
+                           "max": max_completion_tokens})
         if response_format is S.JDExtraction:
             parsed = demo.extract_jd(text)
         elif response_format is S.ResumeProfile:
@@ -26,7 +30,22 @@ class FakeCompletions:
         elif response_format is S.LearningPlan:
             parsed = S.LearningPlan(summary="start here", items=[])
         else:
-            parsed = S.TailoredResume(resume=demo.parse_resume(CV), changes=[], keywords_added=[], warnings=[])
+            sec = json.loads(text)["section_to_rewrite"]
+            if response_format is S.SummaryRewrite:
+                parsed = S.SummaryRewrite(summary="Built end-to-end LLM apps. Sharper summary for this job.", changes=["Reworded"], keywords_added=["RAG"])
+            elif response_format is S.SkillsRewrite:
+                groups = sec["skill_groups"]
+                items = ["Kubernetes (invented)"] + list(reversed(groups[0]["items"]))[:-1]     # invents one, drops one
+                parsed = S.SkillsRewrite(skill_groups=[S.SkillGroup(label=groups[0]["label"], items=items)], changes=["Reordered"], keywords_added=[])
+            elif response_format is S.ProjectsRewrite:
+                if self.mode == "bad":
+                    prj = [S.ProjectItem(**x) for x in sec["projects"]] + [S.ProjectItem(name="Invented", tech="", bullets=["x"])]
+                else:
+                    prj = [S.ProjectItem(name="CHANGED NAME", tech="Invented tech", bullets=["Engineered a worked on retrieval pipeline"])
+                           for _ in sec["projects"]]
+                parsed = S.ProjectsRewrite(projects=prj, changes=["Stronger verbs"], keywords_added=[])
+            else:
+                parsed = S.ExperienceRewrite(experience=[], changes=[], keywords_added=[])
         usage = SimpleNamespace(prompt_tokens=100, completion_tokens=50)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(parsed=parsed, refusal=None))], usage=usage)
 
@@ -70,16 +89,17 @@ def test_resume_is_not_reparsed_for_a_new_job(client, monkeypatch):
     assert [c["schema"] for c in comp.calls].count("ResumeProfile") == 0          # resume came from the cache
 
 
-def test_tailoring_is_never_cached_and_outputs_are_capped(client, monkeypatch):
+def test_generate_is_never_cached_and_outputs_are_capped(client, monkeypatch):
     comp = fake_llm(monkeypatch)
     h, _ = make_user(client, org="Tailor Co")
+    client.put("/api/me/settings", headers=h, json={"rewrite_sections": ["skills"]})
     aid = client.post("/api/analyses", headers=h, json={"job_description": JD, "resume_text": CV}).json()["id"]
     assert all(c["max"] for c in comp.calls)                                       # every call has an output cap
     assert [c for c in comp.calls if c["schema"] == "LearningPlan"][0]["max"] == OUT_PLAN
     comp.calls.clear()
     assert client.post(f"/api/analyses/{aid}/resume", headers=h).status_code == 201
     assert client.post(f"/api/analyses/{aid}/resume", headers=h).status_code == 201
-    assert [c["schema"] for c in comp.calls] == ["TailoredResume", "TailoredResume"]   # "generate again" is a fresh attempt
+    assert [c["schema"] for c in comp.calls] == ["SkillsRewrite", "SkillsRewrite"]   # "generate again" is a fresh attempt, only the ticked section
 
 
 def test_long_text_is_trimmed_before_sending(client, monkeypatch):

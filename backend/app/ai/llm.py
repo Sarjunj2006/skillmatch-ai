@@ -2,7 +2,7 @@
 
 Two model tiers (override in .env):
   MODEL_FAST  - cheap extraction (job description + resume parsing)
-  MODEL_SMART - reasoning / writing (learning plan + tailored resume)
+  MODEL_SMART - reasoning / writing (learning plan + resume section rewrites)
 """
 import json
 import logging
@@ -29,7 +29,7 @@ PRICES = {
 DEFAULT_MAX_JD_CHARS = 6000       # job description text sent to the AI
 DEFAULT_MAX_RESUME_CHARS = 8000   # resume text sent to the AI
 # Upper limits on the AI's answer length (generous: they only stop a runaway answer, they do not shorten normal ones)
-OUT_JD, OUT_RESUME, OUT_PLAN, OUT_TAILOR, OUT_SECTION = 4000, 6000, 8000, 8000, 4000
+OUT_JD, OUT_RESUME, OUT_PLAN, OUT_SECTION = 4000, 6000, 8000, 4000
 
 
 def _int_env(name: str, default: int) -> int:
@@ -96,18 +96,6 @@ You get skill gaps (with priority) for a target job plus the candidate's current
 For each gap, in the same order given: why it matters for THIS job, 3-5 concrete topics to learn (build on what the candidate already knows),
 a realistic time estimate, and one specific portfolio project that proves the skill. No URLs. 'summary' = 2-3 sentences on where to start."""
 
-TAILOR_SYSTEM = """You tailor a resume to a job posting while staying 100% truthful.
-HARD RULES:
-- NEVER add a skill, tool, employer, job title, degree, certification, date or metric that is not in the original resume.
-- Skills the resume lacks must NOT be claimed. List the important ones in 'warnings' instead.
-- KEEP THE STRUCTURE of the original: same headline, same skill_groups labels, same projects (with their `tech` line), education and certifications.
-  Never move projects into `experience` and never invent experience entries.
-You MAY: rewrite the summary for this role (it must only state things the resume supports); reorder items inside each skill group and reorder projects so the most relevant
-come first; rephrase bullets with strong action verbs and the job's own terminology ONLY where the original bullet genuinely supports it; tighten wording.
-Do not delete projects or bullets unless they are clearly irrelevant, and never shorten the resume to fewer than the original number of projects.
-Fill 'changes' with a short list of what you changed and 'keywords_added' with job keywords you worked in that the resume already supported.
-Return `skills` as the flat union of all skill_groups items."""
-
 REWRITE_BASE = """You improve ONE section of a resume for a specific job, staying 100% truthful.
 HARD RULES: never add a skill, tool, employer, job title, degree, certification, date, number or metric that is not in the resume facts you are given.
 Skills the resume lacks must NOT be claimed. Return only the requested section. 'changes' = 1-3 short notes on what you did;
@@ -119,6 +107,23 @@ REWRITE_RULES = {
     "projects": "Keep every project in the same order with the same name and tech line. Rephrase bullets with strong action verbs and the job's terminology ONLY where the original bullet supports it. Add no new facts and keep the same number of bullets.",
     "experience": "Keep every position in the same order with the same title, company and dates. Rephrase bullets with strong action verbs and the job's terminology ONLY where the original bullet supports it. Add no new facts and keep the same number of bullets.",
 }
+
+
+def style_block(section: str, patterns: dict | None) -> str:
+    """The user's own writing rules (Settings > Writing patterns), added to the prompt. Wording and structure only."""
+    patterns = patterns or {}
+    pat, use, avoid = [(patterns.get(k) or "").strip() for k in (section, "use_words", "avoid_words")]
+    if not (pat or use or avoid):
+        return ""
+    lines = ["", "THE USER'S WRITING RULES. Follow them for wording and structure ONLY. They never allow adding a fact, skill, tool, number or claim "
+             "that is not in the resume. If a word to use is not supported by the resume, leave it out."]
+    if pat:
+        lines.append(f"- Pattern to follow for this section: {pat}")
+    if use:
+        lines.append(f"- Words or phrases to use where they are truthful and fit: {use}")
+    if avoid:
+        lines.append(f"- Words or phrases to avoid: {avoid}")
+    return "\n".join(lines)
 
 
 class LLM:
@@ -187,21 +192,8 @@ class LLM:
         payload = json.dumps({"gaps": gaps, "candidate_skills": resume_skills[:60]})
         return self._parse(self.smart, PLAN_SYSTEM, payload, S.LearningPlan, usage, OUT_PLAN)
 
-    def tailor_resume(self, profile: S.ResumeProfile, job_title: str, jd_text: str,
-                      jd_skills: list[dict], usage: Usage) -> S.TailoredResume:
-        if self.demo:
-            return demo.tailor(profile, jd_skills, job_title)
-        payload = json.dumps({
-            "job_title": job_title,
-            "job_description": jd_text[:self.max_jd],
-            "job_skills": [{k: s[k] for k in ("name", "requirement", "status")} for s in jd_skills],
-            "original_resume": profile.model_dump(),
-        })
-        # not cached: "Generate again" should give a fresh attempt
-        return self._parse(self.smart, TAILOR_SYSTEM, payload, S.TailoredResume, usage, OUT_TAILOR, cacheable=False)
-
     def rewrite_section(self, section: str, profile: S.ResumeProfile, job_title: str, jd_text: str,
-                        jd_skills: list[dict], usage: Usage):
+                        jd_skills: list[dict], usage: Usage, patterns: dict | None = None):
         """Rewrite ONE resume section. Sends only that section plus a few facts, so it costs a fraction of a full rewrite."""
         if self.demo:
             return demo.rewrite_section(section, profile, jd_skills)
@@ -219,5 +211,5 @@ class LLM:
             "section_to_rewrite": current,
         })
         # not cached: "Rewrite again" should give a fresh attempt
-        return self._parse(self.smart, REWRITE_BASE + "\n" + REWRITE_RULES[section], payload, S.REWRITE_SCHEMAS[section],
+        return self._parse(self.smart, REWRITE_BASE + "\n" + REWRITE_RULES[section] + style_block(section, patterns), payload, S.REWRITE_SCHEMAS[section],
                            usage, OUT_SECTION, cacheable=False)
